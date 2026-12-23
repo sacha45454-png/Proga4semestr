@@ -4,6 +4,8 @@
 
 import unittest
 from unittest.mock import patch, MagicMock
+import csv
+import io
 import os
 import json
 import yaml
@@ -79,7 +81,7 @@ class TestCsvDecorator(unittest.TestCase):
 
     @patch('decorators.BaseCurrencyComponent.get_rates')
     def test_csv_format(self, mock_get_rates):
-        """Тест форматирования в CSV."""
+        """Тест форматирования в CSV: заголовок и строки date,code,rate."""
         mock_get_rates.return_value = {
             "date": "2023-01-01",
             "rates": {"USD": 70.0, "EUR": 80.0}
@@ -87,12 +89,20 @@ class TestCsvDecorator(unittest.TestCase):
         component = BaseCurrencyComponent()
         csv_decorator = CsvDecorator(component)
         result = csv_decorator.get_rates()
-        self.assertIn("date: 2023-01-01", result)
-        self.assertIn("USD,70.0", result)
-        self.assertIn("EUR,80.0", result)
+
+        lines = result.splitlines()
+        self.assertEqual(lines[0], "date,code,rate")
+        rows = list(csv.DictReader(io.StringIO(result)))
+        self.assertEqual(
+            rows,
+            [
+                {"date": "2023-01-01", "code": "EUR", "rate": "80.0"},
+                {"date": "2023-01-01", "code": "USD", "rate": "70.0"},
+            ],
+        )
 
     def test_csv_save_to_file(self):
-        """Тест сохранения в CSV-файл."""
+        """Тест сохранения в CSV-файл и чтения его через csv.DictReader."""
         with patch('decorators.BaseCurrencyComponent.get_rates') as mock_get_rates:
             mock_get_rates.return_value = {"date": "2023-01-01", "rates": {"USD": 70.0}}
             component = BaseCurrencyComponent()
@@ -100,10 +110,23 @@ class TestCsvDecorator(unittest.TestCase):
             filename = "test_rates.csv"
             csv_decorator.save_to_file(filename)
             self.assertTrue(os.path.exists(filename))
-            with open(filename, 'r', encoding='utf-8') as f:
-                content = f.read()
-                self.assertIn("USD,70.0", content)
+            with open(filename, 'r', encoding='utf-8', newline='') as f:
+                reader = csv.DictReader(f)
+                self.assertEqual(reader.fieldnames, ["date", "code", "rate"])
+                rows = list(reader)
+            self.assertEqual(
+                rows,
+                [{"date": "2023-01-01", "code": "USD", "rate": "70.0"}],
+            )
             os.remove(filename)
+
+    def test_csv_requires_dict(self):
+        """Декоратор ожидает словарь от обёрнутого компонента."""
+        component = BaseCurrencyComponent()
+        csv_decorator = CsvDecorator(component)
+        with patch.object(component, 'get_rates', return_value="not a dict"):
+            with self.assertRaises(TypeError):
+                csv_decorator.get_rates()
 
 
 if __name__ == '__main__':

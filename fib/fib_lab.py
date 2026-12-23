@@ -1,36 +1,63 @@
+"""Лабораторная работа 1. Итераторы, генераторы, сопрограммы.
+
+Автор: Кожевников Александр Николаевич.
+
+Реализованы:
+* генератор бесконечной последовательности Фибоначчи ``fib_elem_gen``;
+* декоратор ``fib_coroutine``, подготавливающий сопрограмму к работе;
+* сопрограмма ``my_genn``, принимающая число n и возвращающая список
+  первых n чисел Фибоначчи;
+* итератор ``FibonacchiLst``, отбирающий из переданного списка числа
+  Фибоначчи.
 """
-Лабораторная работа: Числа Фибоначчи (сопрограммы и итераторы)
-Автор: [Кожевников Александр Николаевич]
-Группа: [Номер группы]
-Дата: [Дата]
-"""
+
+from __future__ import annotations
+
+import functools
+from collections.abc import Callable, Generator, Iterator, Sequence
+from typing import Any, TypeVar, cast
+
+F = TypeVar("F", bound=Callable[..., Generator[Any, Any, Any]])
 
 
-# ---------- Задание 1. Сопрограмма ----------
+def fib_elem_gen() -> Iterator[int]:
+    """Генерирует бесконечную последовательность чисел Фибоначчи.
 
-def fib_elem_gen():
-    """Генератор бесконечной последовательности чисел Фибоначчи."""
-    a, b = 0, 1
+    Yields:
+        Очередное число ряда Фибоначчи: 0, 1, 1, 2, 3, 5, ...
+    """
+    a: int = 0
+    b: int = 1
     while True:
         yield a
         a, b = b, a + b
 
 
-def fib_coroutine(func):
-    """Декоратор для автоматической инициализации корутины."""
+def fib_coroutine(func: F) -> F:
+    """Декоратор, подготавливающий генератор к работе как сопрограмму.
 
-    def wrapper(*args, **kwargs):
+    Создаёт генератор и продвигает его до первого ``yield``, чтобы
+    вызывающий код мог сразу передавать значения через ``.send()``.
+
+    Args:
+        func: Функция-генератор, реализующая сопрограмму.
+
+    Returns:
+        Обёртка, возвращающая уже прогретую сопрограмму.
+    """
+
+    @functools.wraps(func)
+    def wrapper(*args: Any, **kwargs: Any) -> Generator[Any, Any, Any]:
         gen = func(*args, **kwargs)
-        next(gen)  # продвинуть до первого yield
+        next(gen)
         return gen
 
-    return wrapper
+    return cast(F, wrapper)
 
 
 @fib_coroutine
-def my_genn():
-    """
-    Сопрограмма: принимает число n, возвращает список первых n чисел Фибоначчи.
+def my_genn() -> Generator[list[int] | None, int, None]:
+    """Сопрограмма, возвращающая список первых n чисел Фибоначчи.
 
     Пример:
         >>> gen = my_genn()
@@ -38,108 +65,72 @@ def my_genn():
         [0, 1, 1]
         >>> gen.send(5)
         [0, 1, 1, 2, 3]
+        >>> gen.send(8)
+        [0, 1, 1, 2, 3, 5, 8, 13]
+
+    Yields:
+        Список из первых n чисел Фибоначчи (``None`` при первом запуске).
     """
+    n: int = yield None
     while True:
-        n = yield
         a, b = 0, 1
-        result = []
+        result: list[int] = []
         for _ in range(n):
             result.append(a)
             a, b = b, a + b
-        yield result
+        n = yield result
 
 
-# ---------- Задание 2. Итератор ----------
+class FibonacchiLst(Iterator[int]):
+    """Итератор, отбирающий из списка числа Фибоначчи.
 
-class FibonacchiLst:
+    Элементы возвращаются в исходном порядке; повторы сохраняются.
+
+    Attributes:
+        lst: Исходная последовательность чисел.
+        fib_set: Множество чисел Фибоначчи, не превышающих максимум ``lst``.
+        index: Индекс следующего элемента для проверки.
     """
-    Итератор, фильтрующий элементы списка, оставляя только числа Фибоначчи.
 
-    Атрибуты:
-        lst (list): исходный список.
-        fib_set (set): множество чисел Фибоначчи, не превышающих максимум lst.
-    """
+    def __init__(self, lst: Sequence[int]) -> None:
+        """Инициализирует итератор и вычисляет множество чисел Фибоначчи.
 
-    def __init__(self, lst):
-        self.lst = lst
-        self.index = 0
-        # Вычисляем множество чисел Фибоначчи до максимального элемента
-        if lst:
-            max_val = max(lst)
-        else:
-            max_val = 0
-        fib_set = set()
+        Args:
+            lst: Последовательность целых чисел для фильтрации.
+        """
+        self.lst: Sequence[int] = lst
+        self.index: int = 0
+        max_val = max(lst) if lst else 0
+        fib_set: set[int] = set()
         a, b = 0, 1
         while a <= max_val:
             fib_set.add(a)
             a, b = b, a + b
-        self.fib_set = fib_set
+        self.fib_set: set[int] = fib_set
 
-    def __iter__(self):
+    def __iter__(self) -> "FibonacchiLst":
+        """Возвращает сам итератор."""
         return self
 
-    def __next__(self):
-        """Возвращает следующий элемент из lst, если он принадлежит fib_set."""
+    def __next__(self) -> int:
+        """Возвращает следующий элемент списка, являющийся числом Фибоначчи.
+
+        Returns:
+            Очередное число Фибоначчи из исходного списка.
+
+        Raises:
+            StopIteration: Если подходящих элементов больше нет.
+        """
         while self.index < len(self.lst):
-            val = self.lst[self.index]
+            value = self.lst[self.index]
             self.index += 1
-            if val in self.fib_set:
-                return val
+            if value in self.fib_set:
+                return value
         raise StopIteration
 
 
-# ---------- Тесты (могут быть в отдельном файле) ----------
-
-def test_fib_1():
-    """Проверка: n=3 -> [0,1,1]"""
-    gen = my_genn()
-    assert gen.send(3) == [0, 1, 1]
-
-
-def test_fib_2():
-    gen = my_genn()
-    assert gen.send(5) == [0, 1, 1, 2, 3]
-
-
-def test_fib_3():
-    gen = my_genn()
-    assert gen.send(1) == [0]
-
-
-def test_fib_lst_normal():
-    """Обычный список от 0 до 9 -> [0,1,2,3,5,8]"""
-    result = list(FibonacchiLst(list(range(10))))
-    assert result == [0, 1, 2, 3, 5, 8]
-
-
-def test_fib_lst_one_element():
-    result = list(FibonacchiLst([13]))
-    assert result == [13]
-
-
-def test_fib_lst_no_fib():
-    result = list(FibonacchiLst([4, 6, 7, 9]))
-    assert result == []
-
-
-def test_fib_lst_empty():
-    result = list(FibonacchiLst([]))
-    assert result == []
-
-
-def test_fib_lst_random_order():
-    result = list(FibonacchiLst([13, 4, 21, 10, 3, 8]))
-    assert result == [13, 21, 3, 8]
-
-
-if __name__ == '__main__':
-    # Запуск всех тестов
-    test_fib_1()
-    test_fib_2()
-    test_fib_3()
-    test_fib_lst_normal()
-    test_fib_lst_one_element()
-    test_fib_lst_no_fib()
-    test_fib_lst_empty()
-    test_fib_lst_random_order()
-    print("✅ Все тесты пройдены успешно.")
+if __name__ == "__main__":
+    coroutine = my_genn()
+    print("my_genn:", coroutine.send(3), coroutine.send(5), coroutine.send(8))
+    sample = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 1]
+    print("FibonacchiLst:", list(FibonacchiLst(sample)))

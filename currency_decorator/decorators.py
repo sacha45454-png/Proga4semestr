@@ -3,8 +3,9 @@
 """
 
 from abc import ABC, abstractmethod
-import json
 import csv
+import io
+import json
 from typing import Dict, Union, Any
 import yaml
 from currency_service import BaseCurrencyProvider
@@ -104,24 +105,31 @@ class YamlDecorator(CurrencyDecorator):
 class CsvDecorator(CurrencyDecorator):
     """Декоратор для преобразования данных в формат CSV."""
 
+    FIELDNAMES: tuple[str, ...] = ("date", "code", "rate")
+
     def get_rates(self) -> str:
         """
         Получает данные от обёрнутого объекта и возвращает их в формате CSV.
 
         Returns:
-            Строка в формате CSV.
+            CSV-текст с заголовком ``date,code,rate`` и строкой на каждую валюту.
         """
         data = self._wrapped.get_rates()
-        rates = data.get("rates", {})
+        if not isinstance(data, dict):
+            raise TypeError("CsvDecorator ожидает данные в виде словаря")
         date = data.get("date", "")
+        rates = data.get("rates", {})
 
-        output = []
-        output.append(f"date: {date}")
-
-        for code, rate in rates.items():
-            output.append(f"{code},{rate}")
-
-        return "\n".join(output)
+        buffer = io.StringIO()
+        writer = csv.DictWriter(
+            buffer,
+            fieldnames=list(self.FIELDNAMES),
+            lineterminator="\n",
+        )
+        writer.writeheader()
+        for code in sorted(rates):
+            writer.writerow({"date": date, "code": code, "rate": rates[code]})
+        return buffer.getvalue()
 
     def save_to_file(self, filename: str) -> None:
         """
@@ -131,5 +139,5 @@ class CsvDecorator(CurrencyDecorator):
             filename: Имя файла для сохранения.
         """
         data = self.get_rates()
-        with open(filename, "w", encoding="utf-8") as f:
+        with open(filename, "w", encoding="utf-8", newline="") as f:
             f.write(data)
